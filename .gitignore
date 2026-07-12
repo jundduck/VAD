@@ -127,3 +127,23 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# VAD local artifacts and large files
+/data/*
+!/data/.gitkeep
+/ckpts/*
+!/ckpts/.gitkeep
+/test/*
+!/test/.gitkeep
+/work_dirs/*
+!/work_dirs/.gitkeep
+
+# Model weights, generated predictions, and videos are too large for GitHub.
+*.pth
+*.pt
+*.ckpt
+*.pkl
+*.mp4
+*.avi
+*.zip
+*.bak_vis

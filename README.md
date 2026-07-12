@@ -1,3 +1,273 @@
+## YAX VAD Reproducible Setup
+
+This fork records the exact VAD environment and commands used on `junseok` so
+the project can be reproduced on another machine. Large local artifacts are not
+tracked in GitHub: nuScenes data, checkpoints, test outputs, and visualization
+videos are ignored. The directories `data/`, `ckpts/`, `test/`, and `work_dirs/`
+are kept with `.gitkeep` placeholders only.
+
+### Current Working State
+
+- Conda env: `vad`
+- Python: `3.8.20`
+- GPU used: NVIDIA RTX A5000
+- Torch stack: `torch==1.9.1+cu111`, `torchvision==0.10.1+cu111`, `torchaudio==0.9.1`
+- OpenMMLab stack: `mmcv-full==1.4.0`, `mmdet==2.14.0`, `mmdet3d==0.17.1`, `mmsegmentation==0.14.1`
+- Dataset tooling: `nuscenes-devkit==1.1.9`, `lyft-dataset-sdk==0.0.8`, `pyquaternion==0.9.9`
+- Numeric/vision packages: `numpy==1.23.5`, `numba==0.56.4`, `llvmlite==0.39.1`, `networkx==2.2`, `scikit-image==0.19.3`, `opencv-python==5.0.0.93`
+- Verified checks:
+  - `torch.cuda.is_available() == True`
+  - CUDA version from torch: `11.1`
+  - cuDNN version: `8005`
+  - `from mmdet3d.ops import RoIAwarePool3d` works
+  - `from nuscenes.nuscenes import NuScenes` works
+
+`pip check` may still report that `mmdet3d 0.17.1` wants older
+`numpy<1.20.0` and `numba==0.48.0`. This repo intentionally keeps the current
+working versions because VAD test and visualization have already run
+successfully with them.
+
+### Recreate The Conda Environment
+
+```bash
+conda create -n vad python=3.8 -y
+conda activate vad
+
+python -m pip install --upgrade pip
+python -m pip install setuptools==59.5.0 wheel
+
+python -m pip install \
+  torch==1.9.1+cu111 \
+  torchvision==0.10.1+cu111 \
+  torchaudio==0.9.1 \
+  -f https://download.pytorch.org/whl/torch_stable.html
+
+python -m pip install mmcv-full==1.4.0 \
+  -f https://download.openmmlab.com/mmcv/dist/cu111/torch1.9.0/index.html
+
+python -m pip install mmdet==2.14.0 mmsegmentation==0.14.1
+python -m pip install nuscenes-devkit==1.1.9 lyft-dataset-sdk==0.0.8 plyfile==1.0.3
+python -m pip install scikit-image==0.19.3 networkx==2.2
+python -m pip install timm==0.6.13 similaritymeasures==1.4.0 tensorboard==2.11.2
+```
+
+Install `mmdet3d==0.17.1` from a local editable checkout:
+
+```bash
+cd ~
+git clone https://github.com/open-mmlab/mmdetection3d.git
+cd mmdetection3d
+git checkout v0.17.1
+python -m pip install -v -e .
+
+python - <<'PY'
+import torch, mmcv, mmdet, mmseg, mmdet3d
+from mmdet3d.ops import RoIAwarePool3d
+from nuscenes.nuscenes import NuScenes
+
+print("torch", torch.__version__, "cuda", torch.version.cuda)
+print("mmcv", mmcv.__version__)
+print("mmdet", mmdet.__version__)
+print("mmseg", mmseg.__version__)
+print("mmdet3d", mmdet3d.__version__)
+print("mmdet3d ops ok")
+print("nuscenes ok")
+PY
+```
+
+If ROS is installed on the machine, check whether `PYTHONPATH` contains
+`/opt/ros/humble/...python3.10...`. VAD worked on the current machine despite
+that path being present, but for a clean reproduction it is safer to run VAD in
+a terminal where ROS setup scripts have not been sourced.
+
+### Local Data And Checkpoints
+
+This repository does not include nuScenes, generated results, videos, or model
+weights. Recreate the local layout manually:
+
+```bash
+cd ~/VAD
+mkdir -p ckpts test work_dirs
+
+# Option A: keep data directly inside the repo.
+mkdir -p data/nuscenes data/can_bus
+
+# Option B: current machine layout, where repo/data points to /data/VAD_data.
+# Only run this when data/ is still the empty placeholder directory from Git.
+rm -f data/.gitkeep
+rmdir data
+ln -s /data/VAD_data data
+```
+
+Expected nuScenes layout:
+
+```text
+data/
+├── can_bus/
+└── nuscenes/
+    ├── maps/
+    ├── samples/
+    ├── sweeps/
+    ├── v1.0-trainval/
+    ├── vad_nuscenes_infos_temporal_train.pkl
+    └── vad_nuscenes_infos_temporal_val.pkl
+```
+
+Download/copy these checkpoints locally when needed:
+
+```text
+ckpts/
+├── VAD_base.pth
+└── resnet50-19c8e357.pth
+```
+
+### Train
+
+Training from scratch is possible but slow on a single A5000. A previous run
+estimated roughly 26 days for Stage 1 with batch size 1, so training was not
+continued locally.
+
+Stage 1 learns perception, object future trajectory prediction, and map/vector
+prediction:
+
+```bash
+conda activate vad
+cd ~/VAD
+
+python tools/train.py \
+  projects/configs/VAD/VAD_base_stage_1.py \
+  --launcher none \
+  --deterministic \
+  --work-dir work_dirs/vad_stage1 \
+  --cfg-options data.samples_per_gpu=1 optimizer.lr=2.5e-5
+```
+
+Stage 2 loads Stage 1 and trains ego planning:
+
+```bash
+conda activate vad
+cd ~/VAD
+
+python tools/train.py \
+  projects/configs/VAD/VAD_base_stage_2.py \
+  --launcher none \
+  --deterministic \
+  --work-dir work_dirs/vad_stage2 \
+  --cfg-options \
+  load_from=work_dirs/vad_stage1/latest.pth \
+  data.samples_per_gpu=1 \
+  optimizer.lr=2.5e-5
+```
+
+### Test / Eval
+
+Use `projects/configs/VAD/VAD_base_stage_2_yax.py` for the released
+`VAD_base.pth`. The original released checkpoint was trained with the old image
+normalization:
+
+```python
+img_norm_cfg = dict(
+    mean=[103.530, 116.280, 123.675],
+    std=[1.0, 1.0, 1.0],
+    to_rgb=False)
+```
+
+Using the newer config normalization made planning, detection, and map metrics
+look wrong. The `_yax` config only changes `img_norm_cfg` to match the released
+checkpoint.
+
+```bash
+conda activate vad
+cd ~/VAD
+
+python tools/test.py \
+  projects/configs/VAD/VAD_base_stage_2_yax.py \
+  ckpts/VAD_base.pth \
+  --launcher none \
+  --eval bbox \
+  --out work_dirs/VAD_base_eval/results_nusc.pkl
+```
+
+Expected output structure:
+
+```text
+work_dirs/VAD_base_eval/results_nusc.pkl
+type: list
+len: 6019
+first item keys: pts_bbox, metric_results
+pts_bbox keys:
+  boxes_3d, scores_3d, labels_3d, trajs_3d,
+  map_boxes_3d, map_scores_3d, map_labels_3d, map_pts_3d,
+  ego_fut_preds, ego_fut_cmd
+```
+
+The local successful test used about 3.7 GB of 24.5 GB VRAM with batch size 1.
+GPU utilization was around 73 percent during inference.
+
+### Visualization
+
+Visualization loads validation samples, VAD predicted objects/maps/ego
+trajectory, and writes a video. On the current A5000 machine, visualizing all
+6019 validation samples took about 4 hours.
+
+```bash
+conda activate vad
+cd ~/VAD
+
+MPLBACKEND=Agg python tools/analysis_tools/visualization.py \
+  --result-path test/VAD_base_stage_2_yax/Sun_Jul_12_03_15_03_2026/pts_bbox/results_nusc.pkl \
+  --save-path work_dirs/VAD_base_vis_yax
+```
+
+If the generated video has codec/player issues, convert it:
+
+```bash
+cd ~/VAD/work_dirs/VAD_base_vis_yax
+
+ffmpeg -y -i vis.mp4 \
+  -vf "scale=1920:-2" \
+  -c:v libx264 \
+  -pix_fmt yuv420p \
+  -movflags +faststart \
+  fixed_vis_1920.mp4
+```
+
+A local visualization-only patch was applied to
+`projects/mmdet3d_plugin/core/bbox/structures/nuscenes_box.py` to handle future
+trajectory shape mismatches while rendering. It does not affect training or
+evaluation metrics.
+
+### E2E Driving Challenge Notes
+
+The 2026 Autonomous Driving AI Challenge E2E Driving task is close to VAD's
+core use case:
+
+```text
+6 camera images
+-> understand surrounding objects and lane/vector map structure
+-> predict future ego vehicle trajectory
+```
+
+Challenge labels are expected to cover:
+
+- Perception: Vehicle, Pedestrian, Cyclist/Biker 3D boxes
+- Perception: surrounding agent future trajectories
+- Perception: lane/map geometry
+- Planning: ego past/future trajectory
+
+When challenge data is released, do not only change the nuScenes path. The
+dataset format is different and needs a converter or dataset adapter:
+
+```text
+challenge JPEG/parquet data
+-> VAD-compatible temporal info pkl
+-> VAD train/test
+-> challenge-specific ego trajectory submission file
+```
+
+Use scenario-level train/val splitting, not random frame splitting, to avoid
+temporal leakage.
+
 ## VAD v1 & v2
 
 [project page](https://hgao-cv.github.io/VADv2/)
