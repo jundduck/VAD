@@ -13,14 +13,63 @@ are kept with `.gitkeep` placeholders only.
 - GPU used: NVIDIA RTX A5000
 - Torch stack: `torch==1.9.1+cu111`, `torchvision==0.10.1+cu111`, `torchaudio==0.9.1`
 - OpenMMLab stack: `mmcv-full==1.4.0`, `mmdet==2.14.0`, `mmdet3d==0.17.1`, `mmsegmentation==0.14.1`
-- Dataset tooling: `nuscenes-devkit==1.1.9`, `lyft-dataset-sdk==0.0.8`, `pyquaternion==0.9.9`
+- Dataset tooling: `nuscenes-devkit==1.1.9`, `lyft-dataset-sdk==0.0.8`, `plyfile==1.0.3`, `pyquaternion==0.9.9`
 - Numeric/vision packages: `numpy==1.23.5`, `numba==0.56.4`, `llvmlite==0.39.1`, `networkx==2.2`, `scikit-image==0.19.3`, `opencv-python==5.0.0.93`
+- CUDA compiler: `nvcc` at `/home/yax/miniconda3/envs/vad/bin/nvcc`, CUDA compilation tools `11.1`, `V11.1.105`
+- System compiler: `/usr/bin/gcc` and `/usr/bin/g++`, Ubuntu `11.4.0`
+- Conda compiler: `x86_64-conda-linux-gnu-gcc/g++`, conda-forge `9.5.0-19`
 - Verified checks:
   - `torch.cuda.is_available() == True`
   - CUDA version from torch: `11.1`
   - cuDNN version: `8005`
   - `from mmdet3d.ops import RoIAwarePool3d` works
   - `from nuscenes.nuscenes import NuScenes` works
+
+Dataset package details from `python -m pip show`:
+
+```text
+nuscenes-devkit==1.1.9
+  Location: /home/yax/miniconda3/envs/vad/lib/python3.8/site-packages
+  Requires: cachetools, descartes, fire, jupyter, matplotlib, numpy,
+            opencv-python, Pillow, pycocotools, pyquaternion, scikit-learn,
+            scipy, Shapely, tqdm
+  Required-by: mmdet3d
+
+lyft-dataset-sdk==0.0.8
+  Location: /home/yax/miniconda3/envs/vad/lib/python3.8/site-packages
+  Requires: black, cachetools, fire, flake8, matplotlib, numpy, opencv-python,
+            pandas, Pillow, plotly, pyquaternion, pytest, scikit-learn,
+            scipy, Shapely, tqdm
+  Required-by: mmdet3d
+
+plyfile==1.0.3
+  Location: /home/yax/miniconda3/envs/vad/lib/python3.8/site-packages
+  Requires: numpy
+  Required-by: mmdet3d
+
+pyquaternion==0.9.9
+  Location: /home/yax/miniconda3/envs/vad/lib/python3.8/site-packages
+  Requires: numpy
+  Required-by: lyft-dataset-sdk, nuscenes-devkit
+```
+
+Compiler check from the working machine:
+
+```text
+===== NVCC =====
+/home/yax/miniconda3/envs/vad/bin/nvcc
+Cuda compilation tools, release 11.1, V11.1.105
+
+===== SYSTEM GCC / G++ =====
+/usr/bin/gcc  -> gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+/usr/bin/g++  -> g++ (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+===== CONDA GCC / G++ =====
+/home/yax/miniconda3/envs/vad/bin/x86_64-conda-linux-gnu-gcc
+  -> x86_64-conda-linux-gnu-gcc (conda-forge gcc 9.5.0-19) 9.5.0
+/home/yax/miniconda3/envs/vad/bin/x86_64-conda-linux-gnu-g++
+  -> x86_64-conda-linux-gnu-g++ (conda-forge gcc 9.5.0-19) 9.5.0
+```
 
 `pip check` may still report that `mmdet3d 0.17.1` wants older
 `numpy<1.20.0` and `numba==0.48.0`. This repo intentionally keeps the current
