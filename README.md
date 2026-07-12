@@ -51,6 +51,10 @@ python tools/train.py \
   --cfg-options data.samples_per_gpu=1 optimizer.lr=2.5e-5
 ```
 
+Stage 1은 `VAD_base_stage_1.py` 설정으로 perception 쪽을 먼저 학습한다.
+주변 객체 detection, 주변 객체 미래 trajectory, map/vector 예측을 학습하고,
+결과 checkpoint/log는 `work_dirs/vad_stage1`에 저장된다.
+
 ```bash
 conda activate vad
 cd ~/VAD
@@ -66,6 +70,9 @@ python tools/train.py \
   optimizer.lr=2.5e-5
 ```
 
+Stage 2는 Stage 1의 `latest.pth`를 이어 받아 ego vehicle planning을 학습한다.
+즉 내 차의 미래 planning trajectory를 예측하는 부분까지 학습하는 단계다.
+
 ## Test
 
 ```bash
@@ -80,6 +87,10 @@ python tools/test.py \
   --out work_dirs/VAD_base_eval/results_nusc.pkl
 ```
 
+`tools/test.py`가 `VAD_base.pth` checkpoint를 불러와 validation set에서 inference/evaluation을 수행한다.
+`VAD_base_stage_2_yax.py`는 `VAD_base.pth`에 맞는 old `img_norm_cfg`를 적용한 test용 config다.
+예측 결과와 metric은 `work_dirs/VAD_base_eval/results_nusc.pkl`에 저장된다.
+
 ## Visualization
 
 ```bash
@@ -91,10 +102,6 @@ MPLBACKEND=Agg python tools/analysis_tools/visualization.py \
   --save-path work_dirs/VAD_base_vis
 ```
 
-## Code Summary
-
-- `VAD_base_stage_1.py`: camera image 기반으로 주변 객체, 주변 객체 미래 trajectory, map/vector 정보를 먼저 학습한다.
-- `VAD_base_stage_2.py`: stage 1 checkpoint를 이어 받아 ego vehicle planning trajectory까지 학습한다.
-- `tools/test.py`: checkpoint를 불러와 validation set에 대해 inference/evaluation을 수행하고 `results_nusc.pkl`을 저장한다.
-- `VAD_base_stage_2_yax.py`: `VAD_base.pth`와 맞는 old `img_norm_cfg`를 적용한 test용 config다.
-- `visualization.py`: 저장된 `results_nusc.pkl`을 읽어서 예측 객체, map, ego trajectory를 이미지/비디오로 시각화한다.
+`visualization.py`가 `results_nusc.pkl`을 읽어서 예측 객체, map, ego trajectory를 그린다.
+`MPLBACKEND=Agg`는 화면을 띄우지 않고 서버/터미널 환경에서 바로 저장하기 위한 설정이다.
+시각화 결과는 `work_dirs/VAD_base_vis`에 저장된다.
